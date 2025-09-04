@@ -1,0 +1,112 @@
+function [A, b, x_true] = sparseM(n, dim, density, rhs, seed)
+% SPARSEM  Generate PDE-like sparse matrices A and an RHS b for Ax=b.
+%   [A,b,x_true] = sparseM(n, dim, density, rhs, seed)
+%     n           : grid size (n in 1D, n-by-n in 2D => N = n^2)
+%     dim         : 1 or 2  (default 2)
+%     density     : extra random sparse perturbation density in [0,1] (default 0)
+%     rhs         : 'random_dense' | 'random_sparse' | 'manufactured' (default 'random_dense')
+%     seed        : (optional) integer or 'shuffle' for RNG seeding
+%
+% Hidden defaults (edit if needed):
+%   rhs_density = 0.02;   % for 'random_sparse'
+%   noise_std   = 0.0;    % additive Gaussian noise on b
+%   make_spd    = false;  % symmetrize + add diag dominance
+
+% ---------------- Defaults ----------------
+if nargin < 2 || isempty(dim),       dim = 2; end
+if nargin < 3 || isempty(density),   density = 0.0; end
+if nargin < 4 || isempty(rhs),       rhs = 'random_dense'; end
+
+% Hidden options as locals (no longer tied to nargin indexing):
+rhs_density = 0.02;
+noise_std   = 0.0;
+make_spd    = false;
+
+% --------------- RNG seeding --------------
+if nargin >= 5 && ~isempty(seed)
+    if (ischar(seed) || isstring(seed)) && strcmpi(string(seed),'shuffle')
+        rng('shuffle');
+    else
+        rng(seed,'twister');
+    end
+end
+
+x_true = [];
+
+switch dim
+    case 1
+        % 1D: random tridiagonal (Laplacian-like)
+        n1 = n;
+        main = -(2 + rand(n1,1));
+        off  = rand(n1,1);
+        off(1)   = 0;    % no subdiag beyond first row
+        off(end) = 0;    % no superdiag beyond last row
+        A = spdiags([off, main, off], [-1, 0, 1], n1, n1);
+        N = n1;
+
+    case 2
+        % 2D: random 5-point stencil on n-by-n grid (size N = n^2)
+        N = n*n;
+        main  = -(4 + rand(N,1));
+
+        east  = rand(N,1);   east(n:n:N) = 0;     % no east neighbor at right boundary
+        west  = rand(N,1);   west(1:n:N) = 0;     % no west neighbor at left boundary
+        north = rand(N,1);   north(N-n+1:N) = 0;  % no north neighbor at top
+        south = rand(N,1);   south(1:n) = 0;      % no south neighbor at bottom
+
+        A = spdiags([west, south, main, north, east], [-1, -n, 0, n, 1], N, N);
+
+    otherwise
+        error('dim must be 1 or 2');
+end
+
+% Optional random sparse perturbation (variable coefficients, BC-like terms)
+if density > 0
+    A = A + sprand(size(A,1), size(A,2), density);
+end
+
+% Optionally make A SPD-ish (symmetrize + add diag dominance)
+if make_spd
+    A = (A + A')/2;
+    d = sum(abs(A),2) + 1e-8;
+    A = A + spdiags(d, 0, N, N);
+end
+
+% Build RHS
+switch lower(rhs)
+    case 'random_dense'
+        b = abs(randn(N,1));
+
+    case 'random_sparse'
+        b = abs(sprandn(N,1, rhs_density));
+
+    case 'manufactured'
+        % Choose a smooth x_true on the grid, then set b = A*x_true
+        if dim == 1
+            i = (1:n)'; 
+            x_true = sin(2*pi*i/(n+1)) + 0.5*cos(3*pi*i/(n+1));
+        else
+            [I,J] = ndgrid(1:n, 1:n);
+            X = sin(pi*I/(n+1)).*sin(2*pi*J/(n+1)) + 0.3*cos(3*pi*I/(n+1));
+            x_true = X(:);
+        end
+        b = A * x_true;
+
+    otherwise
+        error('Unknown rhs type: %s', rhs);
+end
+
+% Optional additive Gaussian noise
+if noise_std > 0
+    b = b + noise_std * randn(N,1);
+end
+
+% You kept these conversions/normalizations:
+A = full(A);
+b = full(b);
+A = A / norm(A);
+b = b / norm(b);
+
+% Quick report
+fprintf('A size: %d x %d, density: %.4f | RHS: %s\n', size(A,1), size(A,2), nnz(A)/numel(A), rhs);
+end
