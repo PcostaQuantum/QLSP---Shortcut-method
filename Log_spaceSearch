@@ -1,0 +1,14 @@
+function [t]=Log_spaceSearch(k)
+
+tau=-1/2 + (log(k)+1).*rand(1);
+
+if tau < 0 
+    tau=0;
+end
+if tau > log(k)  
+    tau = log(k);
+end
+
+t=exp(tau);
+
+end
