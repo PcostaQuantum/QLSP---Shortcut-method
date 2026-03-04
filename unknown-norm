@@ -1,0 +1,39 @@
+function stats = EstimateCostFromRunSolv(k, Nsamp, M, v, n, eta)
+% k      : condition number parameter used in Log_spaceSearch(k)
+% Nsamp  : number of random guesses sampled (e.g., 5000)
+% M matrix, v; vector Mx=v, n qubits
+p = zeros(Nsamp,1);
+c = zeros(Nsamp,1);
+e = zeros(Nsamp,1);
+
+for i = 1:Nsamp
+    t = Log_spaceSearch(k);
+
+    % my solver:
+    [err, cost1, cost2] = RunSolv(k,eta,t,M,v,n+1);
+
+    % Success probability:
+    pi = cost1 / max(cost2, eps);     % protect division by zero
+    pi = min(max(pi, 0), 1);          % clamp to [0,1] just in case
+
+    p(i) = pi;
+
+    % Define "cost of one run" 
+    c(i) = cost1;                     % #U_A calls
+    e(i) = err;                       % error you'd record upon success
+end
+
+pbar = mean(p);
+cbar = mean(c);
+
+stats.pbar = pbar;
+stats.expected_trials_to_success = 1 / max(pbar, eps);
+stats.expected_total_cost_to_success = cbar / max(pbar, eps);
+
+% error conditioned on success (success-weighted average)
+stats.avg_error_given_success = sum(p .* e) / max(sum(p), eps);
+
+
+stats.avg_cost_per_trial = cbar;
+stats.avg_error_unweighted = mean(e);
+end
